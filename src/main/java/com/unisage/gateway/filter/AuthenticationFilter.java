@@ -75,6 +75,8 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
             "/api/v1/master/messages/conversation/**",
             "/api/v1/master/messages/*/calculation-feedback",
             "/api/v1/master/documents/*/citation",
+            "/api/v1/master/documents/public",
+            "/api/v1/master/categories/public",
             "/api/v1/master/usage-limits/me"
     );
 
