@@ -69,12 +69,26 @@ Vì gateway cần gọi được backend-java và backend-py, đảm bảo cả 
 
 ## CI/CD
 
-| Workflow                     | Chạy khi                              | Làm gì                                                                 |
-|-------------------------------|----------------------------------------|-------------------------------------------------------------------------|
-| `.github/workflows/ci.yml`   | PR vào `main`, push lên `main`, chạy tay | `./mvnw -B test`, đóng gói jar rồi `docker build .`. Test fail thì tải surefire report ở mục Artifacts của run |
-| `.github/workflows/cd.yml`   | Push lên `main`, chạy tay               | Gửi `repository_dispatch` (`event_type: deploy`, `svc: gateway`, `sha`) tới `IUH-UniSage/unisage-infra`; build và rollout do repo infra lo |
+Một workflow duy nhất: `.github/workflows/pipeline.yml` (tên `pipeline`), chạy cho mọi PR vào `main` và mọi push lên `main`. Image build **một lần** ở đây, đẩy lên GHCR; deploy dùng đúng image đó, máy deploy không build nữa.
 
-Đặt check `ci` làm required status check của `main` (Settings → Branches) để PR chỉ merge được khi `ci` xanh. Đừng đổi tên job `ci`: branch protection sẽ chờ mãi một check không còn tồn tại.
+```
+PR + push main:  lint, unit-test, security-scan, build-image  ->  ci
+chỉ push main:   ci -> deploy -> smoke-test
+mọi lần:         notify (Slack)
+```
+
+| Job             | Chạy khi                    | Làm gì |
+|-----------------|-----------------------------|--------|
+| `lint`          | luôn                        | `./mvnw -B -q -DskipTests compile` |
+| `unit-test`     | luôn                        | `./mvnw -B test`. Test fail thì tải surefire report ở mục Artifacts của run |
+| `security-scan` | luôn                        | Trivy quét dependency trong `pom.xml`: lỗ hổng **CRITICAL** có bản vá thì chặn; HIGH chỉ in bảng |
+| `build-image`   | luôn                        | `./mvnw -B -q -DskipTests package` rồi build `Dockerfile` và đẩy `ghcr.io/iuh-unisage/unisage-gateway` (main: tag `<sha7>` + `main`; PR cùng repo: `pr-<số PR>`; PR từ fork: chỉ build, không đẩy). Sau đó Trivy quét image (CRITICAL/HIGH, chỉ báo) |
+| `ci`            | luôn                        | Job tổng: đỏ nếu một trong bốn job trên không xanh |
+| `deploy`        | push `main`, `ci` xanh      | Gửi `repository_dispatch` (`svc: gateway`, `sha`, `request_id`) tới `IUH-UniSage/unisage-infra` rồi chờ run deploy bên đó xong (tối đa 30 phút, link run nằm ở Summary). Infra lỗi thì tự rollback |
+| `smoke-test`    | sau `deploy`                | Gọi `https://unisage.bhub.id.vn`: trang web, `/api/v1/master/documents/public` (200), login (4xx, không phải 5xx), `/api/v1/ai/health/live` (401) |
+| `notify`        | PR: khi `ci` đỏ; main: luôn | Slack. PR: báo job đỏ. main: `Deploy xong` kèm tag cũ → mới, commit, người bấm, link so sánh; hoặc báo lỗi ở bước nào và đã rollback hay chưa |
+
+Check `ci` là required status check duy nhất của `main` (Settings → Branches), nên PR chỉ merge được khi `ci` xanh. Đừng đổi tên job `ci`: branch protection sẽ chờ mãi một check không còn tồn tại.
 
 Test không cần `.ENV`: mọi biến đều có giá trị mặc định trong `application.yml`. Chạy giống CI ở local:
 
@@ -82,4 +96,9 @@ Test không cần `.ENV`: mọi biến đều có giá trị mặc định trong
 ./mvnw -B test
 ```
 
-CD cần secret `INFRA_DISPATCH_TOKEN` (token có quyền ghi `contents` trên `unisage-infra`). Chưa set secret thì workflow chỉ cảnh báo và bỏ qua deploy, không fail.
+Secret (Settings → Secrets and variables → Actions):
+
+- `INFRA_DISPATCH_TOKEN`: fine-grained PAT trên repo `unisage-infra`, quyền Contents read/write và Actions read (gửi dispatch, đọc tag đang chạy, theo dõi run deploy). Thiếu thì `deploy` đỏ.
+- `SLACK_DEPLOY_WEBHOOK_URL`: Slack incoming webhook. Không set thì `notify` bỏ qua.
+
+PR từ fork không có secret: không đẩy image, không deploy, không gửi Slack.
