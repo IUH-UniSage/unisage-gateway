@@ -276,6 +276,20 @@ class AuthenticationFilterTest {
         assertThat(chain.captured.get()).isNotNull();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"})
+    void healthProbePaths_noToken_proceedWithoutAuth(String path) {
+        MockServerHttpRequest request = MockServerHttpRequest.get(path).build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+        CapturingChain chain = new CapturingChain();
+
+        filter.filter(exchange, chain).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+        assertThat(chain.captured.get()).isNotNull();
+    }
+
     // ---- Existing private-path behavior must be unaffected, plus gains the 3 new headers ----
 
     @Test
