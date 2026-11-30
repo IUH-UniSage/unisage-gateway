@@ -4,10 +4,11 @@ Spring Cloud Gateway đứng trước 2 service backend, chịu trách nhiệm x
 
 | Route prefix (client gọi vào)   | Forward tới                          |
 |----------------------------------|---------------------------------------|
+| `/api/v1/master/admin/backups/**` | `backend-java` instance chạy backup job (`JAVA_BACKEND_OPS_URI`, mặc định = `JAVA_BACKEND_URI`) |
 | `/api/v1/master/**`             | `backend-java` (`JAVA_BACKEND_URI`)   |
 | `/api/v1/ai/**`                 | `backend-py` (`PYTHON_AI_URI`), tự gắn header `X-Internal-Secret` |
 
-Mặc định chạy ở cổng **8400**.
+Mặc định chạy ở cổng **8400** (`SERVER_PORT`).
 
 `/api/v1/master/auth/**` và `/api/v1/ai/chat/stream` là public (không cần Bearer token), các route còn lại yêu cầu `Authorization: Bearer <accessToken>`.
 
@@ -22,10 +23,26 @@ cp .env.example .ENV
 | Biến                  | Ý nghĩa                                                                 |
 |------------------------|--------------------------------------------------------------------------|
 | `SERVER_PORT`          | Cổng gateway lắng nghe (mặc định `8400`)                                 |
+| `CORS_ALLOWED_ORIGINS` | Danh sách origin (phân tách bằng dấu phẩy) được gọi API kèm cookie. Mặc định chỉ `http://localhost:3000,http://localhost:5173`. **Production bắt buộc set** origin public (vd. `https://unisage.bhub.id.vn`): sau Cloudflare/ingress gateway nhận `http`, nên request (kể cả WebSocket handshake) mang `Origin: https://...` bị coi là cross-origin và bị 403 nếu origin không có trong danh sách |
 | `JAVA_BACKEND_URI`     | URL tới backend-java. Nếu gateway chạy Docker/devcontainer, dùng `host.docker.internal` thay vì `localhost` để reach được host |
+| `JAVA_BACKEND_OPS_URI` | Tuỳ chọn. URL tới instance backend-java chạy backup job, chỉ dùng cho `/api/v1/master/admin/backups/**`. Trên k3s: `http://backend-0.backend-headless:8401`. Không set thì dùng `JAVA_BACKEND_URI` (như cũ); đừng set thành chuỗi rỗng |
 | `PYTHON_AI_URI`        | URL tới backend-py, tương tự lưu ý trên                                  |
 | `JWT_SECRET`           | Phải khớp với `JWT_SECRET` của backend-java                              |
 | `INTERNAL_SECRET_KEY`  | Phải khớp với `INTERNAL_SECRET_KEY` của backend-py                       |
+
+Với profile `prod` (`SPRING_PROFILES_ACTIVE=prod`) gateway từ chối khởi động nếu `JWT_SECRET` hoặc `INTERNAL_SECRET_KEY` còn giá trị mặc định/ví dụ hoặc ngắn hơn 32 ký tự, hoặc nếu `JAVA_BACKEND_URI`/`JAVA_BACKEND_OPS_URI`/`PYTHON_AI_URI` trỏ tới `localhost`/`127.0.0.1`/`host.docker.internal`.
+
+## Health check
+
+Chỉ endpoint `health` của Spring Boot Actuator được expose, trên cùng cổng với gateway, không cần token:
+
+| Endpoint                     | Dùng cho                 |
+|------------------------------|--------------------------|
+| `/actuator/health/liveness`  | Kubernetes liveness probe |
+| `/actuator/health/readiness` | Kubernetes readiness probe |
+| `/actuator/health`           | Kiểm tra tổng quát        |
+
+Readiness chỉ phản ánh trạng thái của chính gateway, **không** phụ thuộc backend-java hay backend-py đang chạy.
 
 ## Chạy bằng IDE
 

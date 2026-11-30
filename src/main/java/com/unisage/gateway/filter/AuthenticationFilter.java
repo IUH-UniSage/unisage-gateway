@@ -58,7 +58,11 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
             "/v3/api-docs/**",
             "/swagger-resources/**",
             "/webjars/**",
-            "/actuator/health"
+            // Kubernetes probes: /actuator/health plus its liveness/readiness groups ("/**" also
+            // matches the bare path). Actuator is served by its own handler mapping, so in practice
+            // this global filter never sees these requests; listed so that stays true if they are
+            // ever routed through the gateway.
+            "/actuator/health/**"
     );
 
     /**

@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8889}
+  port: ${SERVER_PORT:8400}
   # SUPER_ADMIN tokens grow one department_access entry per department. Once the
   # full org tree is seeded the browser sends the ~5 KB JWT in both the cookie and
   # the Authorization header, and the gateway then forwards it plus the expanded
@@ -28,6 +28,18 @@ spring:
             allowedHeaders: "*"
             allowCredentials: true
       routes:
+        # Backup admin endpoints must reach the one backend instance that runs the backup
+        # jobs (on k3s: StatefulSet pod backend-0 via its headless Service). Unset
+        # JAVA_BACKEND_OPS_URI falls back to JAVA_BACKEND_URI, i.e. today's behaviour.
+        # Must stay ahead of java-master-data-route, whose /api/v1/master/** also matches.
+        - id: java-backup-ops-route
+          uri: ${JAVA_BACKEND_OPS_URI:${JAVA_BACKEND_URI:http://localhost:8401}}
+          order: -1
+          predicates:
+            - Path=/api/v1/master/admin/backups/**
+          filters:
+            - RewritePath=/api/v1/master/(?<segment>.*), /api/v1/$\{segment}
+
         - id: java-master-data-route
           uri: ${JAVA_BACKEND_URI:http://localhost:8401}
           predicates:
@@ -42,6 +54,19 @@ spring:
           filters:
             - RewritePath=/api/v1/ai/(?<segment>.*), /api/v1/$\{segment}
             - AddRequestHeader=X-Internal-Secret, ${INTERNAL_SECRET_KEY:unisage-internal-secret-key-2026}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      # /actuator/health/liveness and /actuator/health/readiness. Both groups only hold the
+      # application's own availability state, so they never depend on backend-java or
+      # unisage-agent being up.
+      probes:
+        enabled: true
 
 jwt:
   secret: ${JWT_SECRET:Unisage_Enterprise_Assistant_Authentication_Secret_Key}
