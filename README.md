@@ -66,3 +66,20 @@ sh ./mvnw spring-boot:run
 ```
 
 Vì gateway cần gọi được backend-java và backend-py, đảm bảo cả hai đang chạy (devcontainer riêng hoặc chạy trực tiếp trên host) và cổng của chúng đã được publish ra `localhost` trước khi test qua gateway.
+
+## CI/CD
+
+| Workflow                     | Chạy khi                              | Làm gì                                                                 |
+|-------------------------------|----------------------------------------|-------------------------------------------------------------------------|
+| `.github/workflows/ci.yml`   | PR vào `main`, push lên `main`, chạy tay | `./mvnw -B test`, đóng gói jar rồi `docker build .`. Test fail thì tải surefire report ở mục Artifacts của run |
+| `.github/workflows/cd.yml`   | Push lên `main`, chạy tay               | Gửi `repository_dispatch` (`event_type: deploy`, `svc: gateway`, `sha`) tới `IUH-UniSage/unisage-infra`; build và rollout do repo infra lo |
+
+Đặt check `ci` làm required status check của `main` (Settings → Branches) để PR chỉ merge được khi `ci` xanh. Đừng đổi tên job `ci`: branch protection sẽ chờ mãi một check không còn tồn tại.
+
+Test không cần `.ENV`: mọi biến đều có giá trị mặc định trong `application.yml`. Chạy giống CI ở local:
+
+```bash
+./mvnw -B test
+```
+
+CD cần secret `INFRA_DISPATCH_TOKEN` (token có quyền ghi `contents` trên `unisage-infra`). Chưa set secret thì workflow chỉ cảnh báo và bỏ qua deploy, không fail.
