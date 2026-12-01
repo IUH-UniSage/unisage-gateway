@@ -304,8 +304,18 @@ jobs:
          github.event.pull_request.head.repo.full_name == github.repository))
     needs: [lint, unit-test, security-scan, build-image, ci, deploy, smoke-test]
     runs-on: ubuntu-latest
+    permissions: {actions: read}   # read the run start time (Run start time step)
     timeout-minutes: 5
     steps:
+      - name: Run start time
+        # Start of this run attempt (CI included), so Slack can show the whole pipeline time.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at) || started=""
+          ts=""
+          if [ -n "$started" ]; then ts=$(date -d "$started" +%s) || ts=""; fi
+          echo "RUN_START_TS=$ts" >> "$GITHUB_ENV"
       - name: Slack
         env:
           WEBHOOK: ${{ secrets.SLACK_DEPLOY_WEBHOOK_URL }}
@@ -327,6 +337,8 @@ jobs:
           result = lambda job: needs.get(job, {}).get("result", "skipped")
           out = lambda job, key: (needs.get(job, {}).get("outputs") or {}).get(key) or ""
           ci_jobs = ["lint", "unit-test", "security-scan", "build-image"]
+          run_start = int(env.get("RUN_START_TS") or 0)
+          dur = lambda s: f"{max(int(s), 0) // 60} phút {max(int(s), 0) % 60} giây"
 
           if env["EVENT"] == "pull_request":
               red = [j for j in ci_jobs if result(j) == "failure"] or ["ci"]
@@ -355,10 +367,14 @@ jobs:
                   start = int(out("deploy", "start_ts") or time.time())
                   end = int(out("smoke-test", "end_ts") or time.time())
                   secs = max(end - start, 0)
-                  took = f"{secs // 60} phút {secs % 60} giây" if secs >= 60 else f"{secs} giây"
+                  took = f"deploy {dur(secs)}"
+                  if run_start and out("deploy", "start_ts"):
+                      took = f"tổng {dur(end - run_start)}: CI {dur(start - run_start)}, deploy {dur(secs)}"
                   head = f"[{svc}] {old} → {new}: Deploy xong ({took})."
               else:
                   head = f":x: [{svc}] {old} → {new}: lỗi ở bước {red}"
+                  if run_start:
+                      head += f" (sau {dur(time.time() - run_start)})"
                   if red == "deploy":
                       conclusion = out("deploy", "infra_conclusion")
                       if conclusion and conclusion != "success":
