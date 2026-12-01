@@ -89,10 +89,9 @@ class InternalPathBlockIntegrationTest {
     /** The exact raw path the filter saw in its most recent rejection log line, if any. */
     private String lastRawPathSeenByFilter() {
         return logAppender.list.stream()
-                .map(ILoggingEvent::getFormattedMessage)
-                .filter(msg -> msg.startsWith(REJECT_LOG_PREFIX))
+                .filter(event -> event.getMessage().startsWith(REJECT_LOG_PREFIX))
                 .reduce((first, second) -> second) // last one logged
-                .map(msg -> msg.substring(REJECT_LOG_PREFIX.length()))
+                .map(event -> (String) event.getArgumentArray()[0]) // the raw path argument
                 .orElse(null);
     }
 
