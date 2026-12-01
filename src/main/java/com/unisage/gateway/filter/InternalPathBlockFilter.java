@@ -101,7 +101,7 @@ public class InternalPathBlockFilter implements GlobalFilter, Ordered {
     }
 
     private Mono<Void> reject(ServerWebExchange exchange, String rawPath) {
-        log.warn("Blocked external access to internal path: {}", rawPath);
+        log.warn("Blocked external access to internal path: {} requestId={}", rawPath, RequestIdFilter.requestId(exchange));
         ServerHttpResponse response = exchange.getResponse();
         response.setStatusCode(HttpStatus.NOT_FOUND);
         return response.setComplete();

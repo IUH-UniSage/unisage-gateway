@@ -104,17 +104,14 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        String requestId = request.getHeaders().getFirst("X-Request-ID");
-        if (requestId == null) {
-            requestId = java.util.UUID.randomUUID().toString();
-        }
+        // Set (and already on the request's X-Request-ID header) by RequestIdFilter, which runs first.
+        String requestId = RequestIdFilter.requestId(exchange);
 
         ServerHttpRequest.Builder requestBuilder = request.mutate()
-                .header("X-Request-ID", requestId)
                 .headers(headers -> TRUSTED_IDENTITY_HEADERS.forEach(headers::remove));
 
         String path = request.getURI().getPath();
-        log.debug("Gateway matching path: {} [Trace ID: {}]", path, requestId);
+        log.debug("Gateway matching path: {} requestId={}", path, requestId);
 
         if (isPublicPath(path)) {
             return chain.filter(exchange.mutate().request(requestBuilder.build()).build());
@@ -129,13 +126,14 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         Optional<Claims> claims = token == null ? Optional.empty() : jwtValidator.parseIfValidAccessToken(token);
 
         if (claims.isEmpty()) {
-            log.warn("Invalid token for path: {} [Trace ID: {}]", path, requestId);
+            log.warn("Invalid token for path: {} requestId={}", path, requestId);
             return onError(exchange, HttpStatus.UNAUTHORIZED, "Unauthenticated");
         }
 
         requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
-        requestBuilder.header(DEPARTMENT_ACCESS_HEADER, toJsonArray(claims.get().get("department_access", List.class)));
-        requestBuilder.header(PERMISSIONS_HEADER, toJsonArray(claims.get().get("permissions", List.class)));
+        requestBuilder.header(DEPARTMENT_ACCESS_HEADER,
+                toJsonArray(claims.get().get("department_access", List.class), requestId));
+        requestBuilder.header(PERMISSIONS_HEADER, toJsonArray(claims.get().get("permissions", List.class), requestId));
         requestBuilder.header(USER_ID_HEADER, claims.get().getSubject());
         requestBuilder.header(USER_ROLE_HEADER, claims.get().get("role", String.class));
         requestBuilder.header(USER_CODE_HEADER, claims.get().get("code", String.class));
@@ -143,14 +141,14 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         return chain.filter(exchange.mutate().request(requestBuilder.build()).build());
     }
 
-    private String toJsonArray(List<?> claimValue) {
+    private String toJsonArray(List<?> claimValue, String requestId) {
         if (claimValue == null) {
             return EMPTY_JSON_ARRAY;
         }
         try {
             return objectMapper.writeValueAsString(claimValue);
         } catch (JsonProcessingException e) {
-            log.warn("Failed to serialize JWT claim to JSON — falling back to empty array", e);
+            log.warn("Failed to serialize JWT claim to JSON — falling back to empty array requestId={}", requestId, e);
             return EMPTY_JSON_ARRAY;
         }
     }

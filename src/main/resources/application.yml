@@ -26,6 +26,8 @@ spring:
               - DELETE
               - OPTIONS
             allowedHeaders: "*"
+            # Lets the frontend read the request ID of a failed call and show it to the user.
+            exposedHeaders: X-Request-ID
             allowCredentials: true
       routes:
         # Backup admin endpoints must reach the one backend instance that runs the backup

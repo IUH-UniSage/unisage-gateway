@@ -44,6 +44,17 @@ Chỉ endpoint `health` của Spring Boot Actuator được expose, trên cùng 
 
 Readiness chỉ phản ánh trạng thái của chính gateway, **không** phụ thuộc backend-java hay backend-py đang chạy.
 
+## Request ID (`X-Request-ID`)
+
+Mọi request (kể cả 401/404/5xx do gateway tự trả và CORS preflight) đều có một request ID, do `RequestIdFilter` gắn trước mọi filter khác:
+
+- Client gửi `X-Request-ID` khớp `^[A-Za-z0-9._-]{8,64}$` thì giữ nguyên, ngược lại (thiếu hoặc sai định dạng) gateway sinh UUID v4.
+- ID được forward xuống backend-java/backend-py và trả về browser trong header `X-Request-ID` (đã expose qua CORS để frontend đọc được).
+- Mỗi request ghi đúng một dòng access log (logger `com.unisage.gateway.access`, INFO nếu status < 500, ERROR nếu >= 500; health probe ở DEBUG):
+  `requestId=<id> method=GET path=/api/v1/... status=200 durationMs=12`. Log của Spring cho request đó có prefix `[<id>]`.
+
+User báo lỗi kèm ID thì `grep <id>` trên log của gateway, backend-java và backend-py.
+
 ## Chạy bằng IDE
 
 ```bash
